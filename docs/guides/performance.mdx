@@ -66,6 +66,23 @@ If one local video fills the canvas for the whole timeline, try `HF_VIDEO_LAYER_
 
 Keep `object-fit: contain` when the video and canvas share an aspect ratio, such as 1280×720 on a 1920×1080 canvas. If their shapes differ, HyperFrames renders normally to preserve the space around the video.
 
+## Play a video's sound without decoding its picture
+
+When an `<audio>` element plays a video file, Chrome decodes that file's picture too on every frame of a render. A render can copy the sound into a file of its own first and give Chrome that instead. The finished video does not change: its sound is always mixed from the original file. Files over 100 MB, and files whose sound does not start and end with the file, keep the original.
+
+This is being rolled out, so some installs do it and others do not yet. Two environment variables set it yourself:
+
+| Environment variable | Default | Effect |
+| --- | --- | --- |
+| `HF_CANARY_SOUND_COPY` | set by the rollout | `on` makes the copies, `off` plays the original files |
+| `HF_SOUND_COPY_TIMEOUT_MS` | `2000` | Time limit in whole milliseconds for all of a render's copies together. A file not copied in time keeps the original. Any number above `0` also turns copies on, `0` turns them off, and both win over `HF_CANARY_SOUND_COPY` |
+
+If a render with `--debug` logs that a copy "took over the time limit", raise the limit, for example on a slow disk:
+
+```bash
+HF_SOUND_COPY_TIMEOUT_MS=10000 npx hyperframes render --output output.mp4
+```
+
 ## Tune transparent WebM only when needed
 
 WebM uses the CPU-heavy VP9 encoder. The default is suitable for most work. To trade more encoding time for compression quality:
