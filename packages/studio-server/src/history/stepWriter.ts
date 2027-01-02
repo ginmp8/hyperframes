@@ -11,7 +11,12 @@ import { lstat, readdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { unchangedFile } from "@hyperframes/core/file-id";
 import { canNameFiles, fileNames } from "../helpers/fileReferences.js";
-import { DELETED_VERSION, hashVersion, recordFileWriteReceipt } from "../helpers/fileVersion.js";
+import {
+  DELETED_VERSION,
+  hashVersion,
+  recordFileWriteReceipt,
+  tellFileWritten,
+} from "../helpers/fileVersion.js";
 import { missingAsUndefined } from "../helpers/safePath.js";
 import { hashFile, type BlobStore } from "./blobStore.js";
 import { assertStillWithin, folderWithin, removeWithin } from "./containedPath.js";
@@ -233,8 +238,10 @@ export async function writeStep(
 ): Promise<void> {
   const written: Written[] = [];
   try {
-    for (const change of changes)
+    for (const change of changes) {
       written.push({ change, left: await writeChange(history, change) });
+      tellWritten(history, change.path);
+    }
     await assertStillWritten(history, written);
   } catch (error) {
     await putBack(history, written);
@@ -265,9 +272,12 @@ export async function putBack(
     const { path, before, after } = change;
     try {
       if (after === null) leaveReceipt(history, path, before);
-      if (after === null && before && (await history.blobs.moveBack(before, history.dir, path)))
+      if (after === null && before && (await history.blobs.moveBack(before, history.dir, path))) {
+        tellWritten(history, path);
         continue;
+      }
       await writeChange(history, { path, before: after, after: before });
+      tellWritten(history, path);
       if (before) await history.blobs.release([[before, path]]);
     } catch (error) {
       if (!(error instanceof ChangedMeanwhileError)) history.options.onError?.(error);
@@ -278,7 +288,11 @@ export async function putBack(
 function leaveReceipt({ dir, writeToken }: StepHost, path: string, after: string | null): void {
   if (!writeToken) return;
   const version = after === null ? DELETED_VERSION : hashVersion(after);
-  recordFileWriteReceipt(join(dir, path), { path, version, writeToken });
+  recordFileWriteReceipt(join(dir, path), { path, version, writeToken, isStillToCome: true });
+}
+
+function tellWritten({ dir, writeToken }: StepHost, path: string): void {
+  if (writeToken) tellFileWritten(join(dir, path));
 }
 
 /** Reads and copies under the own name, renames last: an app that ends meanwhile leaves the file in its place. */
